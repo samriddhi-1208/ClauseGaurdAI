@@ -35,11 +35,13 @@ export const documentAPI = {
   getAll: () => API.get('/documents'),
   getById: (id) => API.get(`/documents/${id}`),
   getClauses: (id) => API.get(`/documents/${id}/clauses`),
+  analyzeRisk: (id) => API.post(`/documents/${id}/analyze-risk`),
   delete: (id) => API.delete(`/documents/${id}`)
 };
 
 export const analysisAPI = {
   compare: (documentIds) => API.post('/analysis/compare', { documentIds }),
+  compareVersions: (documentIdV1, documentIdV2) => API.post('/analysis/compare-versions', { documentIdV1, documentIdV2 }),
   getAll: () => API.get('/analysis'),
   getById: (id) => API.get(`/analysis/${id}`)
 };

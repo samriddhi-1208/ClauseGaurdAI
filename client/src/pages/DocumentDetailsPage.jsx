@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { FileText, ArrowLeft, Filter, Tag, Calendar, Layers, GitCompare } from 'lucide-react';
+import { FileText, ArrowLeft, Filter, Tag, Calendar, Layers, GitCompare, ShieldAlert, CheckCircle2, AlertTriangle, HelpCircle, Download } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import StatusBadge from '../components/StatusBadge';
 import { documentAPI } from '../services/api';
+import { downloadContractAnalysisReport } from '../utils/pdfReportGenerator';
 
 const CATEGORY_OPTIONS = [
   'ALL',
@@ -25,6 +26,9 @@ const DocumentDetailsPage = () => {
   const [clauses, setClauses] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [loading, setLoading] = useState(true);
+  const [riskData, setRiskData] = useState(null);
+  const [analyzingRisk, setAnalyzingRisk] = useState(false);
+  const [riskError, setRiskError] = useState('');
 
   useEffect(() => {
     fetchDocDetails();
@@ -43,6 +47,34 @@ const DocumentDetailsPage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAnalyzeRisk = async () => {
+    try {
+      setAnalyzingRisk(true);
+      setRiskError('');
+      const res = await documentAPI.analyzeRisk(id);
+      if (res.data.success) {
+        setRiskData(res.data);
+      } else {
+        setRiskError(res.data.message || 'Risk analysis failed.');
+      }
+    } catch (err) {
+      setRiskError(err.response?.data?.message || 'Failed to run risk analysis.');
+    } finally {
+      setAnalyzingRisk(false);
+    }
+  };
+
+  const handleDownloadReport = () => {
+    downloadContractAnalysisReport({
+      documentName: document?.originalName || document?.fileName || 'Contract',
+      contractType: riskData?.contractType || 'GENERAL',
+      overallRiskLevel: riskData?.overallRiskLevel || 'LOW',
+      riskDistribution: riskData?.riskDistribution || { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
+      riskFindings: riskData?.riskFindings || [],
+      missingClauses: riskData?.missingClauses || [],
+    });
   };
 
   const filteredClauses = selectedCategory === 'ALL'
@@ -247,6 +279,116 @@ const DocumentDetailsPage = () => {
                 ))
               )}
             </div>
+          </div>
+
+          {/* Risk & Missing Clause Analysis Section */}
+          <div className="bg-[#12100D] p-6 rounded-xl border border-[#231F19] space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1F1B16] pb-4">
+              <div>
+                <h2 className="font-serif text-lg font-medium text-[#F4EFE5] flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5 text-[#E5C38E]" />
+                  <span>AI Risk &amp; Missing Clause Analysis</span>
+                </h2>
+                <p className="text-xs text-[#8C806F] mt-1">
+                  Detect Critical/High/Medium/Low risks and check for missing standard legal clauses.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={handleAnalyzeRisk}
+                  disabled={analyzingRisk}
+                  className="px-4 py-2 rounded-lg bg-[#E5C38E] hover:bg-[#D6B27B] text-[#12110E] text-xs font-bold transition-colors disabled:opacity-50"
+                >
+                  {analyzingRisk ? 'Analyzing...' : riskData ? 'Re-run Risk Analysis' : 'Run Risk Analysis'}
+                </button>
+                {riskData && (
+                  <button
+                    onClick={handleDownloadReport}
+                    className="px-4 py-2 rounded-lg bg-[#191612] hover:bg-[#231F19] border border-[#C8A97E]/40 text-[#E5C38E] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF Report</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {riskError && (
+              <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-xs">
+                {riskError}
+              </div>
+            )}
+
+            {riskData && (
+              <div className="space-y-6">
+                {/* Overview & Distribution */}
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+                  <div className="col-span-2 sm:col-span-2 bg-[#171410] p-3.5 rounded-lg border border-[#231F19]">
+                    <span className="text-[10px] uppercase tracking-wider text-[#8C806F] block">Contract Type</span>
+                    <span className="text-sm font-serif font-bold text-[#F4EFE5]">{riskData.contractType}</span>
+                  </div>
+                  {['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((lvl) => (
+                    <div key={lvl} className="bg-[#171410] p-3.5 rounded-lg border border-[#231F19]">
+                      <span className="text-[10px] uppercase tracking-wider text-[#8C806F] block">{lvl}</span>
+                      <span className="text-lg font-bold text-[#E5C38E]">{riskData.riskDistribution?.[lvl] || 0}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Risk Findings */}
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-[#EDE5D5]">Identified Risky Clauses ({riskData.riskFindings?.length || 0})</h3>
+                  {(!riskData.riskFindings || riskData.riskFindings.length === 0) ? (
+                    <p className="text-xs text-[#98C7A3]">No significant contractual risks identified.</p>
+                  ) : (
+                    riskData.riskFindings.map((rf, i) => (
+                      <div key={i} className="bg-[#171410] p-4 rounded-lg border border-[#2B251B] space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-serif font-semibold text-sm text-[#F4EFE5]">{rf.title}</span>
+                          <div className="flex items-center gap-2 text-[10px]">
+                            <span className="px-2 py-0.5 rounded bg-[#221A10] text-[#E5C38E] border border-[#3E2D17] font-bold">{rf.riskLevel}</span>
+                            <span className="text-[#8C806F]">{rf.sectionReference} • Page {rf.pageNumber}</span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[#D5CEBF]"><strong className="text-[#E5C38E]">Why Risky:</strong> {rf.whyRisky}</p>
+                        <p className="text-xs text-[#D5CEBF]"><strong className="text-[#E5C38E]">Consequences:</strong> {rf.possibleConsequences}</p>
+                        <div className="bg-[#EFECE4] text-[#1B1915] p-3 rounded text-xs italic font-serif border-l-2 border-[#C9A765]">
+                          "{rf.originalClauseText}"
+                        </div>
+                        <p className="text-xs text-[#98C7A3]"><strong>Recommendation:</strong> {rf.recommendation}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Missing Clauses */}
+                {riskData.missingClauses && riskData.missingClauses.length > 0 && (
+                  <div className="space-y-3">
+                    <h3 className="text-sm font-semibold text-[#EDE5D5]">Standard Clause Coverage</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {riskData.missingClauses.map((mc, i) => (
+                        <div key={i} className="bg-[#171410] p-3.5 rounded-lg border border-[#231F19] flex items-start gap-2.5">
+                          {mc.status === 'PRESENT' ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#98C7A3] shrink-0 mt-0.5" />
+                          ) : mc.status === 'UNCLEAR' ? (
+                            <HelpCircle className="w-4 h-4 text-[#E5B56E] shrink-0 mt-0.5" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                          )}
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-[#F4EFE5]">{mc.clauseName}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#12100D] border border-[#2B251B] text-[#A99E8C]">{mc.status}</span>
+                            </div>
+                            <p className="text-[11px] text-[#8C806F] leading-relaxed">{mc.whyItMatters}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
         </div>

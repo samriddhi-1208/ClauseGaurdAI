@@ -59,15 +59,7 @@ def extract_pdf_pages(file_path: str) -> List[Dict[str, Any]]:
                     pages.append({"page": page_num + 1, "text": cleaned})
             doc.close()
         except Exception as e:
-            print(f"[PDF Extractor Warning] PyMuPDF failed for {file_path}: {e}. Falling back to plain text read.")
-            try:
-                with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                    content = f.read()
-                cleaned = clean_text(content)
-                if cleaned:
-                    pages.append({"page": 1, "text": cleaned})
-            except Exception as err:
-                raise ValueError(f"Corrupted or unreadable PDF file: {err}")
+            raise ValueError(f"Corrupted or unreadable PDF file: {e}")
 
         if not pages:
             raise ValueError(f"PDF document contains no extractable text: {file_path}")

@@ -235,10 +235,91 @@ async function deleteDocumentVectorsWithAI(userId, documentId) {
   }
 }
 
+async function analyzeRiskWithAI(userId, documentId, documentName, filePath, clauses) {
+  try {
+    const res = await axios.post(`${AI_SERVICE_URL}/analyze-risk`, {
+      userId,
+      documentId,
+      documentName,
+      filePath,
+      clauses
+    }, { timeout: 25000 });
+    return res.data;
+  } catch (error) {
+    const detail = (error.response && error.response.data && error.response.data.detail) ? error.response.data.detail : error.message;
+    console.warn('[AI Service] analyze-risk unavailable, using deterministic fallback:', detail);
+    const riskFindings = [];
+    for (const c of clauses) {
+      const content = c.content || '';
+      const lower = content.toLowerCase();
+      if (/unlimited liability|without limitation|uncapped/i.test(lower)) {
+        riskFindings.push({
+          clauseCategory: c.category || 'LIABILITY',
+          riskLevel: 'CRITICAL',
+          title: 'Uncapped Liability Exposure',
+          whyRisky: 'Exposes a party to unlimited financial liability.',
+          possibleConsequences: 'Unbounded financial damages in case of breach.',
+          sectionReference: 'Extracted Clause',
+          pageNumber: c.pageNumber || 1,
+          originalClauseText: content,
+          recommendation: 'Negotiate a mutual liability cap (e.g., 12 months of fees).',
+          isOrdinaryLanguage: false
+        });
+      } else if (/sole discretion|without notice|immediate termination/i.test(lower)) {
+        riskFindings.push({
+          clauseCategory: c.category || 'TERMINATION',
+          riskLevel: 'HIGH',
+          title: 'Unilateral Termination / Sole Discretion',
+          whyRisky: 'Allows termination or modification without notice or cure period.',
+          possibleConsequences: 'Sudden operational disruption without transition time.',
+          sectionReference: 'Extracted Clause',
+          pageNumber: c.pageNumber || 1,
+          originalClauseText: content,
+          recommendation: 'Require mutual written notice (e.g., 30 days) and a cure period.',
+          isOrdinaryLanguage: false
+        });
+      }
+    }
+    const dist = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+    riskFindings.forEach(r => { if (dist[r.riskLevel] !== undefined) dist[r.riskLevel]++; });
+    const overallRiskLevel = dist.CRITICAL > 0 ? 'CRITICAL' : dist.HIGH > 0 ? 'HIGH' : dist.MEDIUM > 0 ? 'MEDIUM' : 'LOW';
+    return {
+      success: true,
+      documentId,
+      contractType: 'GENERAL',
+      overallRiskLevel,
+      riskDistribution: dist,
+      riskFindings,
+      missingClauses: []
+    };
+  }
+}
+
+async function compareVersionsWithAI(userId, documentIdV1, documentNameV1, clausesV1, documentIdV2, documentNameV2, clausesV2) {
+  try {
+    const res = await axios.post(`${AI_SERVICE_URL}/compare-versions`, {
+      userId,
+      documentIdV1,
+      documentNameV1,
+      clausesV1,
+      documentIdV2,
+      documentNameV2,
+      clausesV2
+    }, { timeout: 25000 });
+    return res.data;
+  } catch (error) {
+    const detail = (error.response && error.response.data && error.response.data.detail) ? error.response.data.detail : error.message;
+    console.warn('[AI Service] compare-versions unavailable:', detail);
+    throw new AIServiceUnavailableError('AI service is currently unavailable for version comparison.');
+  }
+}
+
 module.exports = {
   AIServiceUnavailableError,
   processDocumentWithAI,
   compareDocumentsWithAI,
   askRagChatWithAI,
-  deleteDocumentVectorsWithAI
+  deleteDocumentVectorsWithAI,
+  analyzeRiskWithAI,
+  compareVersionsWithAI
 };

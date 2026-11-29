@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const Document = require('../models/Document');
 const Clause = require('../models/Clause');
-const { processDocumentWithAI, deleteDocumentVectorsWithAI } = require('../services/aiService');
+const { processDocumentWithAI, deleteDocumentVectorsWithAI, analyzeRiskWithAI } = require('../services/aiService');
 const { db, saveData } = require('../storage/store');
 
 exports.uploadDocument = async (req, res) => {
@@ -205,6 +205,48 @@ exports.deleteDocument = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Document not found or unauthorized.' });
     }
     return res.status(500).json({ success: false, message: 'Failed to delete document.' });
+  }
+};
+
+exports.analyzeDocumentRisk = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    let document, clauses;
+
+    if (global.isMongoConnected) {
+      document = await Document.findOne({ _id: id, userId });
+      if (!document) {
+        return res.status(404).json({ success: false, message: 'Document not found or unauthorized.' });
+      }
+      clauses = await Clause.find({ documentId: id, userId });
+    } else {
+      document = db.documents.find(d => (d._id === id || d.id === id) && d.userId === userId);
+      if (!document) {
+        return res.status(404).json({ success: false, message: 'Document not found or unauthorized.' });
+      }
+      clauses = db.clauses.filter(c => c.documentId === id && c.userId === userId);
+    }
+
+    const analysisResult = await analyzeRiskWithAI(
+      userId,
+      id,
+      document.originalName || document.fileName,
+      document.filePath,
+      clauses.map(c => ({
+        category: c.category,
+        content: c.content,
+        pageNumber: c.pageNumber || 1
+      }))
+    );
+
+    return res.json(analysisResult);
+  } catch (error) {
+    console.error('[Analyze Document Risk Error]', error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to analyze document risks.'
+    });
   }
 };
 

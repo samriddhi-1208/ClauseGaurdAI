@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { GitCompare, FileText, CheckSquare, Square, Search, Loader2, Zap, AlertCircle, ArrowRight } from 'lucide-react';
+import { GitCompare, FileText, CheckSquare, Square, Search, Loader2, Zap, AlertCircle, ArrowRight, Download } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { documentAPI, analysisAPI, demoAPI } from '../services/api';
+import { downloadContractAnalysisReport } from '../utils/pdfReportGenerator';
 
 const CATEGORY_CHECKBOXES = [
   'Payment',
@@ -47,6 +48,12 @@ const FALLBACK_COMPARE_DOCS = [
 const ComparePage = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const [mode, setMode] = useState('contradictions'); // 'contradictions' | 'versions'
+  const [v1Id, setV1Id] = useState('');
+  const [v2Id, setV2Id] = useState('');
+  const [versionResult, setVersionResult] = useState(null);
+  const [versionLoading, setVersionLoading] = useState(false);
+  const [versionError, setVersionError] = useState('');
 
   const [documents, setDocuments] = useState(FALLBACK_COMPARE_DOCS);
   const [selectedDocIds, setSelectedDocIds] = useState(
@@ -135,10 +142,35 @@ const ComparePage = () => {
         return;
       }
     } catch (err) {
-      console.warn('[Demo Fallback Transition]', err);
+      console.error('[Demo Seed Error]', err);
+    } finally {
+      setSeeding(false);
     }
-    navigate('/results');
-    setSeeding(false);
+  };
+
+  const handleCompareVersions = async () => {
+    if (!v1Id || !v2Id) {
+      setVersionError('Please select both Version 1 and Version 2.');
+      return;
+    }
+    if (v1Id === v2Id) {
+      setVersionError('Please select two different documents.');
+      return;
+    }
+    try {
+      setVersionLoading(true);
+      setVersionError('');
+      const res = await analysisAPI.compareVersions(v1Id, v2Id);
+      if (res.data?.success) {
+        setVersionResult(res.data);
+      } else {
+        setVersionError(res.data?.message || 'Version comparison failed.');
+      }
+    } catch (err) {
+      setVersionError(err.response?.data?.message || 'Failed to compare contract versions.');
+    } finally {
+      setVersionLoading(false);
+    }
   };
 
   return (
@@ -165,6 +197,151 @@ const ComparePage = () => {
             <span>{seeding ? 'Loading Demo...' : 'Load Sample Pair'}</span>
           </button>
         </div>
+
+        {/* Mode Switcher */}
+        <div className="flex items-center gap-2 border-b border-[#231F19] pb-3">
+          <button
+            onClick={() => setMode('contradictions')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              mode === 'contradictions'
+                ? 'bg-[#E5C38E] text-[#12110E]'
+                : 'bg-[#12100D] text-[#A99E8C] border border-[#231F19] hover:text-[#EDE5D5]'
+            }`}
+          >
+            Cross-Document Contradictions
+          </button>
+          <button
+            onClick={() => setMode('versions')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              mode === 'versions'
+                ? 'bg-[#E5C38E] text-[#12110E]'
+                : 'bg-[#12100D] text-[#A99E8C] border border-[#231F19] hover:text-[#EDE5D5]'
+            }`}
+          >
+            Contract Version Comparison (v1 vs v2)
+          </button>
+        </div>
+
+        {mode === 'versions' ? (
+          <div className="space-y-6">
+            <div className="bg-[#12100D] p-5 rounded-xl border border-[#231F19] space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#A99E8C] mb-1.5">Version 1 (Original)</label>
+                  <select
+                    value={v1Id}
+                    onChange={(e) => setV1Id(e.target.value)}
+                    className="w-full bg-[#171410] border border-[#2B251B] rounded-lg px-3 py-2 text-xs text-[#EDE5D5]"
+                  >
+                    <option value="">Select Version 1...</option>
+                    {documents.map((d) => (
+                      <option key={d._id || d.id} value={d._id || d.id}>{d.originalName || d.fileName}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#A99E8C] mb-1.5">Version 2 (Revised)</label>
+                  <select
+                    value={v2Id}
+                    onChange={(e) => setV2Id(e.target.value)}
+                    className="w-full bg-[#171410] border border-[#2B251B] rounded-lg px-3 py-2 text-xs text-[#EDE5D5]"
+                  >
+                    <option value="">Select Version 2...</option>
+                    {documents.map((d) => (
+                      <option key={d._id || d.id} value={d._id || d.id}>{d.originalName || d.fileName}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {versionError && (
+                <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-xs">{versionError}</div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={handleCompareVersions}
+                  disabled={versionLoading}
+                  className="px-5 py-2.5 bg-[#E5C38E] hover:bg-[#D6B27B] text-[#12110E] font-bold text-xs rounded-lg transition-colors disabled:opacity-50"
+                >
+                  {versionLoading ? 'Comparing Versions...' : 'Compare Versions'}
+                </button>
+                {versionResult && (
+                  <button
+                    onClick={() => downloadContractAnalysisReport({
+                      title: 'Contract Version Comparison Report',
+                      documentName: `${versionResult.documentNameV1} vs ${versionResult.documentNameV2}`,
+                      versionComparison: versionResult
+                    })}
+                    className="px-4 py-2.5 bg-[#191612] hover:bg-[#231F19] border border-[#C8A97E]/40 text-[#E5C38E] text-xs font-semibold rounded-lg flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF Report</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {versionResult && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-[#12100D] p-3.5 rounded-lg border border-[#231F19]">
+                    <span className="text-[10px] uppercase text-[#8C806F] block">Total Changes</span>
+                    <span className="text-lg font-bold text-[#F4EFE5]">{versionResult.summary?.totalChanges || 0}</span>
+                  </div>
+                  <div className="bg-[#12100D] p-3.5 rounded-lg border border-emerald-900/40">
+                    <span className="text-[10px] uppercase text-emerald-400 block">Added</span>
+                    <span className="text-lg font-bold text-emerald-300">{versionResult.summary?.added || 0}</span>
+                  </div>
+                  <div className="bg-[#12100D] p-3.5 rounded-lg border border-red-900/40">
+                    <span className="text-[10px] uppercase text-red-400 block">Removed</span>
+                    <span className="text-lg font-bold text-red-300">{versionResult.summary?.removed || 0}</span>
+                  </div>
+                  <div className="bg-[#12100D] p-3.5 rounded-lg border border-amber-900/40">
+                    <span className="text-[10px] uppercase text-amber-400 block">Modified</span>
+                    <span className="text-lg font-bold text-amber-300">{versionResult.summary?.modified || 0}</span>
+                  </div>
+                </div>
+
+                {versionResult.changes?.length === 0 ? (
+                  <div className="bg-[#12100D] p-6 rounded-xl border border-[#231F19] text-center text-xs text-[#98C7A3]">
+                    No substantive contractual differences detected between these two versions (formatting-only differences ignored).
+                  </div>
+                ) : (
+                  versionResult.changes.map((ch, idx) => (
+                    <div key={idx} className="bg-[#12100D] p-5 rounded-xl border border-[#231F19] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            ch.changeType === 'ADDED' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800/50' :
+                            ch.changeType === 'REMOVED' ? 'bg-red-950 text-red-300 border border-red-800/50' :
+                            'bg-amber-950 text-amber-300 border border-amber-800/50'
+                          }`}>{ch.changeType}</span>
+                          <span className="font-serif font-semibold text-sm text-[#F4EFE5]">{ch.title}</span>
+                        </div>
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-[#191612] border border-[#2D261C] text-[#E5C38E]">
+                          Risk Impact: {ch.riskImpact}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className={`p-3.5 rounded-lg border text-xs font-serif ${ch.v1Text ? 'bg-[#EFECE4] text-[#1B1915] border-[#DDD6C5]' : 'bg-[#171410] text-[#8C806F] border-[#231F19] italic'}`}>
+                          <span className="block text-[10px] font-sans font-bold uppercase mb-1 opacity-70">Version 1 {ch.v1Page ? `(Page ${ch.v1Page})` : ''}</span>
+                          {ch.v1Text || 'Not present in Version 1'}
+                        </div>
+                        <div className={`p-3.5 rounded-lg border text-xs font-serif ${ch.v2Text ? 'bg-[#EFECE4] text-[#1B1915] border-[#DDD6C5]' : 'bg-[#171410] text-[#8C806F] border-[#231F19] italic'}`}>
+                          <span className="block text-[10px] font-sans font-bold uppercase mb-1 opacity-70">Version 2 {ch.v2Page ? `(Page ${ch.v2Page})` : ''}</span>
+                          {ch.v2Text || 'Removed in Version 2'}
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#D5CEBF]"><strong className="text-[#E5C38E]">Impact:</strong> {ch.riskExplanation}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
 
         {error && (
           <div className="p-3.5 sm:p-4 bg-[#241314] border border-[#482325] rounded-lg flex items-center gap-2.5 text-xs text-[#ECA09B]">
@@ -287,6 +464,8 @@ const ComparePage = () => {
             )}
           </button>
         </div>
+          </>
+        )}
       </main>
     </div>
   );

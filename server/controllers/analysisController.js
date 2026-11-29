@@ -2,7 +2,7 @@ const Analysis = require('../models/Analysis');
 const Contradiction = require('../models/Contradiction');
 const Clause = require('../models/Clause');
 const Document = require('../models/Document');
-const { compareDocumentsWithAI } = require('../services/aiService');
+const { compareDocumentsWithAI, compareVersionsWithAI } = require('../services/aiService');
 const { db, saveData } = require('../storage/store');
 
 exports.compareDocuments = async (req, res) => {
@@ -179,6 +179,57 @@ exports.getAnalysisById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Analysis not found or unauthorized.' });
     }
     return res.status(500).json({ success: false, message: 'Failed to fetch analysis details.' });
+  }
+};
+
+exports.compareVersions = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { documentIdV1, documentIdV2 } = req.body;
+
+    if (!documentIdV1 || !documentIdV2) {
+      return res.status(400).json({ success: false, message: 'Please select both Version 1 and Version 2 documents.' });
+    }
+    if (documentIdV1 === documentIdV2) {
+      return res.status(400).json({ success: false, message: 'Please select two different document versions to compare.' });
+    }
+
+    let doc1, doc2, clauses1, clauses2;
+    if (global.isMongoConnected) {
+      doc1 = await Document.findOne({ _id: documentIdV1, userId });
+      doc2 = await Document.findOne({ _id: documentIdV2, userId });
+      if (!doc1 || !doc2) {
+        return res.status(404).json({ success: false, message: 'One or both documents were not found or unauthorized.' });
+      }
+      clauses1 = await Clause.find({ documentId: documentIdV1, userId });
+      clauses2 = await Clause.find({ documentId: documentIdV2, userId });
+    } else {
+      doc1 = db.documents.find(d => (d._id === documentIdV1 || d.id === documentIdV1) && d.userId === userId);
+      doc2 = db.documents.find(d => (d._id === documentIdV2 || d.id === documentIdV2) && d.userId === userId);
+      if (!doc1 || !doc2) {
+        return res.status(404).json({ success: false, message: 'One or both documents were not found or unauthorized.' });
+      }
+      clauses1 = db.clauses.filter(c => c.documentId === documentIdV1 && c.userId === userId);
+      clauses2 = db.clauses.filter(c => c.documentId === documentIdV2 && c.userId === userId);
+    }
+
+    const result = await compareVersionsWithAI(
+      userId,
+      documentIdV1,
+      doc1.originalName || doc1.fileName,
+      clauses1.map(c => ({ category: c.category, content: c.content, pageNumber: c.pageNumber || 1 })),
+      documentIdV2,
+      doc2.originalName || doc2.fileName,
+      clauses2.map(c => ({ category: c.category, content: c.content, pageNumber: c.pageNumber || 1 }))
+    );
+
+    return res.json(result);
+  } catch (error) {
+    console.error('[Compare Versions Error]', error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to compare contract versions.'
+    });
   }
 };
 

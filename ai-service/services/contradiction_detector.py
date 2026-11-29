@@ -21,38 +21,131 @@ def analyze_cross_document_contradictions(clauses: List[Dict[str, Any]]) -> List
 
     findings = []
 
-    # Step 2: Compare across different documents within each category
+    # Step 2: Collect candidate pairs per (docA, docB) pair
+    pair_batches: Dict[tuple, List[Dict[str, Any]]] = {}
     for cat, items in categorized.items():
-        # Group items by documentId
         doc_grouped: Dict[str, List[Dict[str, Any]]] = {}
         for item in items:
             d_id = item["documentId"]
-            if d_id not in doc_grouped:
-                doc_grouped[d_id] = []
-            doc_grouped[d_id].append(item)
+            doc_grouped.setdefault(d_id, []).append(item)
 
         doc_ids = list(doc_grouped.keys())
         if len(doc_ids) < 2:
-            # Need at least two different documents in the same category to find cross-document contradiction
             continue
 
-        # Step 3: Create candidate pairs between distinct documents
         for i in range(len(doc_ids)):
             for j in range(i + 1, len(doc_ids)):
-                docA_id = doc_ids[i]
-                docB_id = doc_ids[j]
-                
-                clauses_A = doc_grouped[docA_id]
-                clauses_B = doc_grouped[docB_id]
+                docA_id, docB_id = doc_ids[i], doc_ids[j]
+                key = (docA_id, docB_id)
+                for itemA in doc_grouped[docA_id]:
+                    for itemB in doc_grouped[docB_id]:
+                        pair_batches.setdefault(key, []).append({
+                            "category": cat,
+                            "clauseA": itemA,
+                            "clauseB": itemB
+                        })
 
-                for itemA in clauses_A:
-                    for itemB in clauses_B:
-                        # Evaluate pair
-                        finding = evaluate_clause_pair(itemA, itemB, cat)
-                        if finding and finding["classification"] != "NO_SIGNIFICANT_CONFLICT":
-                            findings.append(finding)
+    # Step 3: Evaluate each document-pair batch (1 Gemini call per document pair, with heuristic fallback)
+    for (docA_id, docB_id), batch in pair_batches.items():
+        batch_findings = _evaluate_document_pair_batch(batch)
+        for finding in batch_findings:
+            if finding and finding["classification"] != "NO_SIGNIFICANT_CONFLICT":
+                sig = (
+                    finding["documentA"]["id"],
+                    finding["documentB"]["id"],
+                    finding["category"],
+                    finding["classification"],
+                    finding["explanation"][:120],
+                )
+                if not any(
+                    (
+                        f["documentA"]["id"],
+                        f["documentB"]["id"],
+                        f["category"],
+                        f["classification"],
+                        f["explanation"][:120],
+                    ) == sig
+                    for f in findings
+                ):
+                    findings.append(finding)
 
     return findings
+
+
+def _evaluate_document_pair_batch(batch: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Evaluate all candidate clause pairs for a document pair in one batched Gemini call."""
+    if not batch:
+        return []
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key and api_key != "your_gemini_api_key_here":
+        try:
+            from services.gemini_client import generate_gemini_content
+
+            pairs_payload = [
+                {
+                    "pairIndex": idx,
+                    "category": p["category"],
+                    "docA": p["clauseA"].get("documentName", "Document A"),
+                    "clauseA": p["clauseA"]["content"][:600],
+                    "docB": p["clauseB"].get("documentName", "Document B"),
+                    "clauseB": p["clauseB"]["content"][:600],
+                }
+                for idx, p in enumerate(batch[:15])
+            ]
+
+            prompt = f"""
+You are a senior legal contradiction analyst. Evaluate each candidate clause pair independently.
+Distinguish:
+- POTENTIAL_CONTRADICTION (High direct conflict)
+- POTENTIAL_INCONSISTENCY (Medium noticeable difference or ambiguity)
+- NO_SIGNIFICANT_CONFLICT (Compatible or separate scope)
+- UNCERTAIN (Insufficient detail)
+
+CANDIDATE PAIRS:
+{json.dumps(pairs_payload, indent=2)}
+
+Respond ONLY with a valid JSON array (one object per pairIndex):
+[
+  {{
+    "pairIndex": 0,
+    "classification": "POTENTIAL_CONTRADICTION",
+    "riskLevel": "HIGH",
+    "confidence": 0.9,
+    "explanation": "Concise explanation",
+    "recommendation": "Actionable recommendation"
+  }}
+]
+"""
+            raw_text = generate_gemini_content(prompt)
+            if raw_text.startswith("```"):
+                raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+                raw_text = re.sub(r"\s*```$", "", raw_text)
+            parsed = json.loads(raw_text)
+            if isinstance(parsed, list):
+                results = []
+                for item in parsed:
+                    idx = item.get("pairIndex", -1)
+                    if 0 <= idx < len(batch):
+                        p = batch[idx]
+                        cA, cB = p["clauseA"], p["clauseB"]
+                        results.append({
+                            "category": p["category"],
+                            "classification": item.get("classification", "NO_SIGNIFICANT_CONFLICT"),
+                            "riskLevel": item.get("riskLevel", "LOW"),
+                            "confidence": float(item.get("confidence", 0.85)),
+                            "documentA": {"id": cA["documentId"], "name": cA.get("documentName", "Document A")},
+                            "documentB": {"id": cB["documentId"], "name": cB.get("documentName", "Document B")},
+                            "clauseA": {"content": cA["content"], "pageNumber": cA.get("pageNumber", 1)},
+                            "clauseB": {"content": cB["content"], "pageNumber": cB.get("pageNumber", 1)},
+                            "explanation": item.get("explanation", "Evaluated by Gemini AI."),
+                            "recommendation": item.get("recommendation", "Review with legal counsel.")
+                        })
+                return results
+        except Exception as e:
+            print(f"[Gemini Batch Contradiction Fallback] {e}")
+
+    return [evaluate_clause_pair(p["clauseA"], p["clauseB"], p["category"]) for p in batch]
 
 def evaluate_clause_pair(clauseA: Dict[str, Any], clauseB: Dict[str, Any], category: str) -> Dict[str, Any]:
     """Evaluate candidate pair using Gemini API or heuristic contradiction rules."""
@@ -65,8 +158,7 @@ def evaluate_clause_pair(clauseA: Dict[str, Any], clauseB: Dict[str, Any], categ
     
     if api_key and api_key != "your_gemini_api_key_here":
         try:
-            from google import genai
-            client = genai.Client(api_key=api_key)
+            from services.gemini_client import generate_gemini_content
             
             prompt = f"""
 You are a senior legal contradiction analyst. Compare the following two clauses from two different legal documents for category '{category}'.
@@ -100,11 +192,7 @@ Respond ONLY in valid JSON format:
 }}
 Do not add markdown backticks.
 """
-            response = client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=prompt,
-            )
-            raw_text = response.text.strip()
+            raw_text = generate_gemini_content(prompt)
             if raw_text.startswith("```"):
                 raw_text = re.sub(r"^```[a-zA-Z]*\n", "", raw_text)
                 raw_text = re.sub(r"\n```$", "", raw_text)

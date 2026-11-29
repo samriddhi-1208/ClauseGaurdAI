@@ -24,13 +24,17 @@ else:
 from models.schemas import (
     ProcessDocumentRequest, ProcessDocumentResponse, ExtractedClause,
     CompareRequest, CompareResponse, Finding,
-    RagChatRequest, RagChatResponse, SourceCitation
+    RagChatRequest, RagChatResponse, SourceCitation,
+    AnalyzeRiskRequest, AnalyzeRiskResponse,
+    CompareVersionsRequest, CompareVersionsResponse
 )
 from services.pdf_processor import extract_pdf_pages, chunk_pages
 from services.clause_extractor import extract_clauses_with_gemini
 from services.vector_store import index_document_chunks, remove_document_vectors
 from services.contradiction_detector import analyze_cross_document_contradictions
 from services.rag_engine import answer_rag_question
+from services.risk_analyzer import analyze_document_risk
+from services.version_comparator import compare_contract_versions
 
 app = FastAPI(
     title="ClauseGuard AI Service",
@@ -139,6 +143,41 @@ def delete_document_vectors(userId: str, documentId: str):
         remove_document_vectors(userId, documentId)
         return {"success": True, "message": "Vectors removed successfully"}
     except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/analyze-risk", response_model=AnalyzeRiskResponse)
+def analyze_risk(req: AnalyzeRiskRequest):
+    try:
+        full_text = ""
+        if req.filePath and os.path.exists(req.filePath):
+            try:
+                pages = extract_pdf_pages(req.filePath)
+                full_text = "\n\n".join([p["text"] for p in pages])
+            except Exception:
+                pass
+        result = analyze_document_risk(
+            documentId=req.documentId,
+            documentName=req.documentName,
+            clauses=req.clauses,
+            full_text=full_text
+        )
+        return AnalyzeRiskResponse(**result)
+    except Exception as e:
+        print(f"[Analyze Risk Error] {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/compare-versions", response_model=CompareVersionsResponse)
+def compare_versions(req: CompareVersionsRequest):
+    try:
+        result = compare_contract_versions(
+            documentNameV1=req.documentNameV1,
+            clausesV1=req.clausesV1,
+            documentNameV2=req.documentNameV2,
+            clausesV2=req.clausesV2
+        )
+        return CompareVersionsResponse(**result)
+    except Exception as e:
+        print(f"[Compare Versions Error] {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":

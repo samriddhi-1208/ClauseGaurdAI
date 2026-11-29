@@ -34,8 +34,7 @@ def extract_clauses_with_gemini(document_text: str, pages: List[Dict[str, Any]])
     
     if api_key and api_key != "your_gemini_api_key_here":
         try:
-            from google import genai
-            client = genai.Client(api_key=api_key)
+            from services.gemini_client import generate_gemini_content
             
             prompt = f"""
 You are an expert legal intelligence system. Analyze the following legal document text and extract all important clauses.
@@ -65,11 +64,7 @@ Respond ONLY with a valid JSON array of objects with the following schema:
 ]
 Do not add markdown formatting or extra text.
 """
-            response = client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=prompt,
-            )
-            raw_text = response.text.strip()
+            raw_text = generate_gemini_content(prompt)
             # Clean possible markdown ```json codeblock
             if raw_text.startswith("```"):
                 raw_text = re.sub(r"^```[a-zA-Z]*\n", "", raw_text)

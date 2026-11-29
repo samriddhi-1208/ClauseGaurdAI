@@ -77,6 +77,7 @@ router.post('/upload', handleUpload, documentController.uploadDocument);
 router.get('/', documentController.getDocuments);
 router.get('/:id', documentController.getDocumentById);
 router.get('/:id/clauses', documentController.getDocumentClauses);
+router.post('/:id/analyze-risk', documentController.analyzeDocumentRisk);
 router.delete('/:id', documentController.deleteDocument);
 
 module.exports = router;
