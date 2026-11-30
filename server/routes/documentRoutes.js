@@ -75,6 +75,7 @@ router.use(authMiddleware);
 
 router.post('/upload', handleUpload, documentController.uploadDocument);
 router.get('/', documentController.getDocuments);
+router.get('/risk-insights', documentController.getRiskInsights);
 router.get('/:id', documentController.getDocumentById);
 router.get('/:id/clauses', documentController.getDocumentClauses);
 router.post('/:id/analyze-risk', documentController.analyzeDocumentRisk);

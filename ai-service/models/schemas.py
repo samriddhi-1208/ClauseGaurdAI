@@ -76,14 +76,20 @@ class AnalyzeRiskRequest(BaseModel):
 
 class RiskFinding(BaseModel):
     clauseCategory: str
+    riskCategory: str = "Legal Risk"
     riskLevel: str # CRITICAL, HIGH, MEDIUM, LOW
+    riskScore: int = 50
+    scoreBreakdown: Optional[Dict[str, int]] = None
     title: str
     whyRisky: str
     possibleConsequences: str
+    disadvantagedParty: str = "Receiving / Non-Drafting Party"
+    documentName: str = ""
     sectionReference: str
     pageNumber: int
     originalClauseText: str
     recommendation: str
+    suggestedRevision: str = ""
     isOrdinaryLanguage: bool = False
 
 class MissingClauseItem(BaseModel):

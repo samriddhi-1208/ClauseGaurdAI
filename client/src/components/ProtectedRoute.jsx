@@ -44,7 +44,7 @@ const ProtectedRoute = () => {
         onCloseMobile={closeMobileSidebar} 
       />
       {/* Main Page Area */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#0B0A08]">
+      <div className="flex-1 flex flex-col min-w-0 bg-[#0B0A08] md:pl-64">
         <Outlet context={{ toggleMobileSidebar }} />
       </div>
     </div>

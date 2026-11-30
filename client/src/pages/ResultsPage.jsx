@@ -18,7 +18,7 @@ import {
 import Navbar from '../components/Navbar';
 import RiskBadge from '../components/RiskBadge';
 import ErrorBoundary from '../components/ErrorBoundary';
-import { analysisAPI, demoAPI } from '../services/api';
+import { analysisAPI, demoAPI, documentAPI } from '../services/api';
 
 const safeString = (val, fallback = '') => {
   if (val === null || val === undefined) return fallback;
@@ -109,8 +109,8 @@ const FALLBACK_FINDINGS = [
 const ResultsPageContent = () => {
   const { id } = useParams();
   const [analyses, setAnalyses] = useState([]);
-  const [selectedAnalysis, setSelectedAnalysis] = useState(FALLBACK_ANALYSIS);
-  const [findings, setFindings] = useState(FALLBACK_FINDINGS);
+  const [selectedAnalysis, setSelectedAnalysis] = useState(null);
+  const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [seeding, setSeeding] = useState(false);
   
@@ -186,7 +186,51 @@ const ResultsPageContent = () => {
     }
   };
 
-  const safeFindingsList = Array.isArray(findings) ? findings : FALLBACK_FINDINGS;
+  // --- Advanced Contract Risk Insights State ---
+  const [riskAnalyses, setRiskAnalyses] = useState([]);
+  const [severityFilter, setSeverityFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [docFilter, setDocFilter] = useState('ALL');
+  const [sortByScore, setSortByScore] = useState(true);
+  const [expandedRiskKey, setExpandedRiskKey] = useState(null);
+
+  useEffect(() => {
+    documentAPI.getRiskInsights()
+      .then((res) => {
+        if (res.data?.success) {
+          setRiskAnalyses(res.data.analyses || []);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const allRiskFindings = riskAnalyses.flatMap((a) =>
+    (a.riskFindings || []).map((rf, idx) => ({
+      ...rf,
+      documentId: a.documentId,
+      documentName: rf.documentName || a.documentName,
+      _key: `${a.documentId}-${idx}`
+    }))
+  );
+
+  const riskCounts = {
+    total: allRiskFindings.length,
+    CRITICAL: allRiskFindings.filter(r => r.riskLevel === 'CRITICAL').length,
+    HIGH: allRiskFindings.filter(r => r.riskLevel === 'HIGH').length,
+    MEDIUM: allRiskFindings.filter(r => r.riskLevel === 'MEDIUM').length,
+    LOW: allRiskFindings.filter(r => r.riskLevel === 'LOW').length,
+  };
+
+  const uniqueRiskCategories = ['ALL', ...new Set(allRiskFindings.map(r => r.riskCategory).filter(Boolean))];
+  const uniqueRiskDocs = ['ALL', ...new Set(allRiskFindings.map(r => r.documentName).filter(Boolean))];
+
+  const filteredRisks = allRiskFindings
+    .filter(r => severityFilter === 'ALL' || r.riskLevel === severityFilter)
+    .filter(r => categoryFilter === 'ALL' || r.riskCategory === categoryFilter)
+    .filter(r => docFilter === 'ALL' || r.documentName === docFilter)
+    .sort((a, b) => sortByScore ? (b.riskScore || 0) - (a.riskScore || 0) : 0);
+
+  const safeFindingsList = Array.isArray(findings) ? findings : [];
 
   const highRiskCount = safeFindingsList.filter(f => {
     const r = String(f?.riskLevel || '').toUpperCase();
@@ -215,7 +259,143 @@ const ResultsPageContent = () => {
       <Navbar title="Risk Insights & Contradictions" subtitle="Cross-document semantic conflict reports & legal recommendations" />
 
       <main className="p-4 sm:p-6 md:p-10 max-w-7xl w-full mx-auto space-y-6 sm:space-y-8 pb-24">
-        
+
+        {/* Advanced Contract Risk Insights Section */}
+        <section className="bg-[#12100D] rounded-xl border border-[#231F19] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1F1B16] pb-4">
+            <div>
+              <h2 className="font-serif text-lg sm:text-xl font-medium text-[#F4EFE5] flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-[#E5C38E]" />
+                <span>Contract Risk Insights</span>
+              </h2>
+              <p className="text-xs text-[#8C806F] mt-1">
+                Persisted clause-level risk findings across your analyzed contracts
+              </p>
+            </div>
+            <Link
+              to="/documents"
+              className="text-xs font-semibold text-[#E5C38E] hover:underline flex items-center gap-1"
+            >
+              <span>Analyze a Contract</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          {/* Risk Overview */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="bg-[#171410] p-3.5 rounded-lg border border-[#231F19]">
+              <span className="text-[10px] uppercase tracking-wider text-[#8C806F] block">Total Risks</span>
+              <span className="text-lg font-bold text-[#F4EFE5]">{riskCounts.total}</span>
+            </div>
+            {['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map(lvl => (
+              <div key={lvl} className="bg-[#171410] p-3.5 rounded-lg border border-[#231F19]">
+                <span className="text-[10px] uppercase tracking-wider text-[#8C806F] block">{lvl}</span>
+                <span className="text-lg font-bold text-[#E5C38E]">{riskCounts[lvl]}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Risk Filters */}
+          {allRiskFindings.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <select
+                value={severityFilter}
+                onChange={e => setSeverityFilter(e.target.value)}
+                className="bg-[#171410] border border-[#2B251B] rounded-lg px-3 py-1.5 text-[#EDE5D5]"
+              >
+                <option value="ALL">All Severities</option>
+                <option value="CRITICAL">Critical</option>
+                <option value="HIGH">High</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="LOW">Low</option>
+              </select>
+              <select
+                value={categoryFilter}
+                onChange={e => setCategoryFilter(e.target.value)}
+                className="bg-[#171410] border border-[#2B251B] rounded-lg px-3 py-1.5 text-[#EDE5D5]"
+              >
+                {uniqueRiskCategories.map(c => (
+                  <option key={c} value={c}>{c === 'ALL' ? 'All Categories' : c}</option>
+                ))}
+              </select>
+              <select
+                value={docFilter}
+                onChange={e => setDocFilter(e.target.value)}
+                className="bg-[#171410] border border-[#2B251B] rounded-lg px-3 py-1.5 text-[#EDE5D5]"
+              >
+                {uniqueRiskDocs.map(d => (
+                  <option key={d} value={d}>{d === 'ALL' ? 'All Documents' : d}</option>
+                ))}
+              </select>
+              <button
+                onClick={() => setSortByScore(s => !s)}
+                className="px-3 py-1.5 rounded-lg bg-[#171410] border border-[#2B251B] text-[#E5C38E]"
+              >
+                Sort: {sortByScore ? 'Highest Score' : 'Default'}
+              </button>
+            </div>
+          )}
+
+          {/* Risk Details List */}
+          {filteredRisks.length === 0 ? (
+            <div className="py-6 text-center text-xs text-[#8C806F]">
+              No persisted contract risk findings match the current filter. Open any document and click &ldquo;Run Risk Analysis&rdquo; to populate insights.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredRisks.map(rf => {
+                const isOpen = expandedRiskKey === rf._key;
+                return (
+                  <div key={rf._key} className="bg-[#171410] rounded-lg border border-[#2B251B] overflow-hidden">
+                    <div
+                      onClick={() => setExpandedRiskKey(isOpen ? null : rf._key)}
+                      className="p-4 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-[#1C1813]"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#221A10] text-[#E5C38E] border border-[#3E2D17]">
+                            {rf.riskLevel} {rf.riskScore ? `(${rf.riskScore}/100)` : ''}
+                          </span>
+                          <span className="font-serif font-semibold text-sm text-[#F4EFE5]">{rf.title}</span>
+                        </div>
+                        <p className="text-[11px] text-[#8C806F]">
+                          {rf.riskCategory} • {rf.documentName} • {rf.sectionReference}, Page {rf.pageNumber}
+                        </p>
+                      </div>
+                      {isOpen ? <ChevronUp className="w-4 h-4 text-[#8C806F]" /> : <ChevronDown className="w-4 h-4 text-[#8C806F]" />}
+                    </div>
+
+                    {isOpen && (
+                      <div className="p-4 pt-0 border-t border-[#231F19] space-y-2.5 text-xs">
+                        <p className="text-[#D5CEBF] pt-2"><strong className="text-[#E5C38E]">Explanation:</strong> {rf.whyRisky}</p>
+                        <p className="text-[#D5CEBF]"><strong className="text-[#E5C38E]">Potential Impact:</strong> {rf.possibleConsequences}</p>
+                        {rf.disadvantagedParty && (
+                          <p className="text-[#D5CEBF]"><strong className="text-[#E5C38E]">Disadvantaged Party:</strong> {rf.disadvantagedParty}</p>
+                        )}
+                        <div className="bg-[#EFECE4] text-[#14120E] p-3.5 rounded font-sans font-medium text-xs sm:text-sm leading-relaxed border-l-2 border-[#C9A765]">
+                          &ldquo;{rf.originalClauseText}&rdquo;
+                        </div>
+                        <p className="text-[#98C7A3]"><strong>Recommended Mitigation:</strong> {rf.recommendation}</p>
+                        {rf.suggestedRevision && (
+                          <div className="bg-[#151F18] border border-[#233B2B] p-3 rounded text-[#D5CEBF]">
+                            <strong className="text-[#98C7A3] block mb-1">Suggested Alternative Wording:</strong>
+                            {rf.suggestedRevision}
+                          </div>
+                        )}
+                        <div className="pt-1">
+                          <Link to={`/documents/${rf.documentId}`} className="text-[#E5C38E] hover:underline font-semibold">
+                            View Source Document (Page {rf.pageNumber}) →
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Top Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
@@ -225,15 +405,6 @@ const ResultsPageContent = () => {
           </div>
 
           <div className="flex flex-col xs:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
-            <button
-              onClick={handleRunDemo}
-              disabled={seeding}
-              className="px-3.5 py-2 bg-[#14120E] hover:bg-[#1B1813] text-[#EDE5D5] border border-[#2D261C] hover:border-[#E5C38E]/50 font-medium text-xs md:text-sm rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5 text-[#E5C38E]" />
-              <span>{seeding ? 'Seeding...' : 'Load Sample Audit'}</span>
-            </button>
-
             <Link
               to="/compare"
               className="px-4 py-2 bg-[#E5C38E] hover:bg-[#D6B27B] text-[#12110E] font-semibold text-xs md:text-sm rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
@@ -250,9 +421,6 @@ const ResultsPageContent = () => {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-5 border-b border-[#1F1B16] pb-4 sm:pb-5">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <span className="text-[11px] sm:text-xs font-mono font-medium text-[#E5C38E] bg-[#1C1812] px-2.5 py-1 rounded border border-[#2E271D]">
-                    AUDIT #{auditNumber}
-                  </span>
                   <span className="text-xs text-[#8C806F]">
                     Executed on {auditDateStr}
                   </span>

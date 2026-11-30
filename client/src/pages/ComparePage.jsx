@@ -55,7 +55,7 @@ const ComparePage = () => {
   const [versionLoading, setVersionLoading] = useState(false);
   const [versionError, setVersionError] = useState('');
 
-  const [documents, setDocuments] = useState(FALLBACK_COMPARE_DOCS);
+  const [documents, setDocuments] = useState([]);
   const [selectedDocIds, setSelectedDocIds] = useState(
     location.state?.selectedDocumentIds?.length >= 2 
       ? location.state.selectedDocumentIds 
@@ -84,11 +84,11 @@ const ComparePage = () => {
           setSelectedDocIds([docs[0]._id || docs[0].id, docs[1]._id || docs[1].id]);
         }
       } else {
-        setDocuments(FALLBACK_COMPARE_DOCS);
+        setDocuments([]);
       }
     } catch (err) {
-      console.warn('[Compare Fetch Error - using fallback docs]', err);
-      setDocuments(FALLBACK_COMPARE_DOCS);
+      console.warn('[Compare Fetch Error]', err);
+      setDocuments([]);
     } finally {
       setLoadingDocs(false);
     }
@@ -324,11 +324,11 @@ const ComparePage = () => {
                         </span>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div className={`p-3.5 rounded-lg border text-xs font-serif ${ch.v1Text ? 'bg-[#EFECE4] text-[#1B1915] border-[#DDD6C5]' : 'bg-[#171410] text-[#8C806F] border-[#231F19] italic'}`}>
+                        <div className={`p-3.5 rounded-lg border text-xs sm:text-sm font-sans font-medium leading-relaxed ${ch.v1Text ? 'bg-[#EFECE4] text-[#14120E] border-[#DDD6C5]' : 'bg-[#171410] text-[#8C806F] border-[#231F19] italic'}`}>
                           <span className="block text-[10px] font-sans font-bold uppercase mb-1 opacity-70">Version 1 {ch.v1Page ? `(Page ${ch.v1Page})` : ''}</span>
                           {ch.v1Text || 'Not present in Version 1'}
                         </div>
-                        <div className={`p-3.5 rounded-lg border text-xs font-serif ${ch.v2Text ? 'bg-[#EFECE4] text-[#1B1915] border-[#DDD6C5]' : 'bg-[#171410] text-[#8C806F] border-[#231F19] italic'}`}>
+                        <div className={`p-3.5 rounded-lg border text-xs sm:text-sm font-sans font-medium leading-relaxed ${ch.v2Text ? 'bg-[#EFECE4] text-[#14120E] border-[#DDD6C5]' : 'bg-[#171410] text-[#8C806F] border-[#231F19] italic'}`}>
                           <span className="block text-[10px] font-sans font-bold uppercase mb-1 opacity-70">Version 2 {ch.v2Page ? `(Page ${ch.v2Page})` : ''}</span>
                           {ch.v2Text || 'Removed in Version 2'}
                         </div>
@@ -414,9 +414,6 @@ const ComparePage = () => {
             <h2 className="text-base md:text-[17px] font-serif text-[#F4EFE5]">
               Step 2: Legal Scopes to Cross-Analyze
             </h2>
-            <p className="text-xs md:text-sm text-[#8C806F] mt-1">
-              Select specific obligations to prioritize during semantic cross-comparison
-            </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const Document = require('../models/Document');
 const Clause = require('../models/Clause');
+const RiskAnalysis = require('../models/RiskAnalysis');
 const { processDocumentWithAI, deleteDocumentVectorsWithAI, analyzeRiskWithAI } = require('../services/aiService');
 const { db, saveData } = require('../storage/store');
 
@@ -228,10 +229,11 @@ exports.analyzeDocumentRisk = async (req, res) => {
       clauses = db.clauses.filter(c => c.documentId === id && c.userId === userId);
     }
 
+    const docName = document.originalName || document.fileName;
     const analysisResult = await analyzeRiskWithAI(
       userId,
       id,
-      document.originalName || document.fileName,
+      docName,
       document.filePath,
       clauses.map(c => ({
         category: c.category,
@@ -240,6 +242,43 @@ exports.analyzeDocumentRisk = async (req, res) => {
       }))
     );
 
+    if (analysisResult && analysisResult.success) {
+      if (global.isMongoConnected) {
+        await RiskAnalysis.findOneAndUpdate(
+          { userId, documentId: id },
+          {
+            userId,
+            documentId: id,
+            documentName: docName,
+            contractType: analysisResult.contractType || 'GENERAL',
+            overallRiskLevel: analysisResult.overallRiskLevel || 'LOW',
+            riskDistribution: analysisResult.riskDistribution || { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
+            riskFindings: analysisResult.riskFindings || [],
+            missingClauses: analysisResult.missingClauses || [],
+            updatedAt: new Date()
+          },
+          { upsert: true, new: true }
+        );
+      } else {
+        if (!db.riskAnalyses) db.riskAnalyses = [];
+        const existingIdx = db.riskAnalyses.findIndex(r => r.userId === userId && r.documentId === id);
+        const record = {
+          userId,
+          documentId: id,
+          documentName: docName,
+          contractType: analysisResult.contractType || 'GENERAL',
+          overallRiskLevel: analysisResult.overallRiskLevel || 'LOW',
+          riskDistribution: analysisResult.riskDistribution || { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 },
+          riskFindings: analysisResult.riskFindings || [],
+          missingClauses: analysisResult.missingClauses || [],
+          updatedAt: new Date().toISOString()
+        };
+        if (existingIdx >= 0) db.riskAnalyses[existingIdx] = record;
+        else db.riskAnalyses.push(record);
+        saveData();
+      }
+    }
+
     return res.json(analysisResult);
   } catch (error) {
     console.error('[Analyze Document Risk Error]', error);
@@ -247,6 +286,22 @@ exports.analyzeDocumentRisk = async (req, res) => {
       success: false,
       message: error.message || 'Failed to analyze document risks.'
     });
+  }
+};
+
+exports.getRiskInsights = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    let analyses = [];
+    if (global.isMongoConnected) {
+      analyses = await RiskAnalysis.find({ userId }).sort({ updatedAt: -1 });
+    } else {
+      analyses = (db.riskAnalyses || []).filter(r => r.userId === userId);
+    }
+    return res.json({ success: true, analyses });
+  } catch (error) {
+    console.error('[Get Risk Insights Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch risk insights.' });
   }
 };
 

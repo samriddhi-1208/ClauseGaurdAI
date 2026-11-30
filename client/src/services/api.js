@@ -18,6 +18,8 @@ API.interceptors.request.use((config) => {
 
 export const authAPI = {
   login: (data) => API.post('/auth/login', data),
+  verifyOtp: (data) => API.post('/auth/verify-otp', data),
+  resendOtp: (data) => API.post('/auth/resend-otp', data),
   register: (data) => API.post('/auth/register', data),
   getMe: () => API.get('/auth/me')
 };
@@ -33,6 +35,7 @@ export const documentAPI = {
     }
   }),
   getAll: () => API.get('/documents'),
+  getRiskInsights: () => API.get('/documents/risk-insights'),
   getById: (id) => API.get(`/documents/${id}`),
   getClauses: (id) => API.get(`/documents/${id}/clauses`),
   analyzeRisk: (id) => API.post(`/documents/${id}/analyze-risk`),

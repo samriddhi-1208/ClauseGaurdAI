@@ -32,6 +32,9 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await authAPI.login({ email, password });
       if (res.data.success) {
+        if (res.data.requiresOtp) {
+          return res.data;
+        }
         const { token: newToken, user: userData } = res.data;
         localStorage.setItem('clauseguard_token', newToken);
         setToken(newToken);
@@ -41,6 +44,36 @@ export const AuthProvider = ({ children }) => {
       throw new Error(res.data.message || 'Login failed');
     } catch (err) {
       const message = err.response?.data?.message || err.message || 'Login failed';
+      throw new Error(message);
+    }
+  };
+
+  const verifyOtp = async (challengeId, otp) => {
+    try {
+      const res = await authAPI.verifyOtp({ challengeId, otp });
+      if (res.data.success && res.data.token) {
+        const { token: newToken, user: userData } = res.data;
+        localStorage.setItem('clauseguard_token', newToken);
+        setToken(newToken);
+        setUser(userData);
+        return res.data;
+      }
+      throw new Error(res.data.message || 'OTP verification failed');
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || 'OTP verification failed';
+      throw new Error(message);
+    }
+  };
+
+  const resendOtp = async (challengeId) => {
+    try {
+      const res = await authAPI.resendOtp({ challengeId });
+      if (res.data.success) {
+        return res.data;
+      }
+      throw new Error(res.data.message || 'Failed to resend OTP');
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || 'Failed to resend OTP';
       throw new Error(message);
     }
   };
@@ -69,7 +102,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, token, loading, login, verifyOtp, resendOtp, register, logout, isAuthenticated: !!user }}>
       {children}
     </AuthContext.Provider>
   );

@@ -12,8 +12,8 @@ const ProfilePage = () => {
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [role, setRole] = useState(localStorage.getItem('clauseguard_counsel_role') || 'Senior Legal Counsel');
-  const [organization, setOrganization] = useState(localStorage.getItem('clauseguard_counsel_org') || 'Enterprise Legal Operations');
+  const [role, setRole] = useState(localStorage.getItem('clauseguard_counsel_role') || '');
+  const [organization, setOrganization] = useState(localStorage.getItem('clauseguard_counsel_org') || '');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {

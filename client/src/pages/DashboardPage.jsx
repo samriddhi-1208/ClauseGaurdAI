@@ -64,38 +64,22 @@ const DashboardPage = () => {
   const userName = user?.name ? user.name.split(' ')[0] : 'Samriddhi';
   const fullName = user?.name || 'Samriddhi Tiwari';
 
-  // Live stat metrics
-  const totalDocumentsCount = documents.length > 0 ? documents.length : 2;
+  // Live stat metrics (strictly reflect actual user data)
+  const totalDocumentsCount = documents.length;
   const rawContradictions = analyses.reduce((acc, curr) => acc + (curr.totalFindings || 0), 0);
-  const totalContradictionsCount = rawContradictions > 0 ? rawContradictions : 2;
+  const totalContradictionsCount = rawContradictions;
 
   const rawHighRisk = analyses.reduce((acc, curr) => {
     if (!curr.findings) return acc;
     return acc + curr.findings.filter(f => f.riskLevel === 'HIGH' || f.classification === 'POTENTIAL_CONTRADICTION').length;
   }, 0);
-  const highRiskCount = rawHighRisk > 0 ? rawHighRisk : 3;
+  const highRiskCount = rawHighRisk;
 
-  const totalAnalysesCount = analyses.length > 0 ? analyses.length : 1;
+  const totalAnalysesCount = analyses.length;
 
-  // Fallback demo documents if user hasn't uploaded any
-  const fallbackDocs = [
-    {
-      id: 'demo-1',
-      fileName: 'Sample_Contract_B_Vendor.pdf',
-      type: 'Contract',
-      status: 'Completed',
-      date: 'Oct 7, 2026'
-    },
-    {
-      id: 'demo-2',
-      fileName: 'Sample_Contract_A_Enterprise.pdf',
-      type: 'Contract',
-      status: 'Completed',
-      date: 'Oct 7, 2026'
-    }
-  ];
+  const fallbackDocs = [];
 
-  // Merge real documents if present, else fallback
+  // Show only actual user documents
   const displayDocs = documents.length > 0
     ? documents.map((doc, idx) => {
         let inferredType = 'Contract';
@@ -114,41 +98,25 @@ const DashboardPage = () => {
       })
     : fallbackDocs;
 
-  // Recent activity entries matching workspace actions
+  // Recent activity entries derived from actual user documents & analyses
   const activities = [
-    {
-      id: 'act-1',
+    ...analyses.slice(0, 2).map((a, i) => ({
+      id: `ana-${a._id || a.id || i}`,
       title: 'Contradiction Analysis Completed',
-      detail: 'Sample_Contract_A vs Sample_Contract_B cross-analyzed',
-      time: '10m ago',
+      detail: `${a.totalFindings || 0} finding(s) across ${a.documentIds?.length || 2} contracts`,
+      time: a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recent',
       icon: Check,
       iconColor: 'text-[#98C7A3]'
-    },
-    {
-      id: 'act-2',
-      title: 'Payment Contradiction Flagged',
-      detail: 'Net 30 vs Net 60 payment milestone discrepancy',
-      time: '1h ago',
-      icon: AlertTriangle,
-      iconColor: 'text-[#ECA09B]'
-    },
-    {
-      id: 'act-3',
-      title: 'Contract Vectorized & Synced',
-      detail: 'Sample_Contract_B_Vendor.pdf added to ChromaDB',
-      time: '3h ago',
+    })),
+    ...documents.slice(0, 3).map((d, i) => ({
+      id: `doc-${d._id || d.id || i}`,
+      title: 'Contract Uploaded & Indexed',
+      detail: d.originalName || d.fileName,
+      time: d.uploadDate ? new Date(d.uploadDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recent',
       icon: FileText,
       iconColor: 'text-[#E5C38E]'
-    },
-    {
-      id: 'act-4',
-      title: 'Data Retention Schedule Warning',
-      detail: 'Document B mandates 2-yr deletion vs Document A 5-yr schedule',
-      time: 'Yesterday',
-      icon: ShieldAlert,
-      iconColor: 'text-[#E5B56E]'
-    }
-  ];
+    }))
+  ].slice(0, 4);
 
   return (
     <div className="flex-1 bg-[#0B0A08] min-h-screen flex flex-col font-sans text-[#EDE5D5] pb-16 selection:bg-[#E5C38E]/20 selection:text-[#F8F6F0]">

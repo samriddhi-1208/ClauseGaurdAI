@@ -200,6 +200,14 @@ const DocumentDetailsPage = () => {
                 <GitCompare className="w-3.5 h-3.5 stroke-[2]" />
                 <span>Compare This Document</span>
               </Link>
+              <button
+                onClick={handleAnalyzeRisk}
+                disabled={analyzingRisk}
+                className="w-full py-2.5 px-4 bg-[#191612] hover:bg-[#231F19] border border-[#C8A97E]/40 text-[#E5C38E] font-semibold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 stroke-[2]" />
+                <span>{analyzingRisk ? 'Analyzing Risks...' : riskData ? 'Re-run Risk Analysis' : 'Run Risk Analysis'}</span>
+              </button>
             </div>
           </div>
 
@@ -251,7 +259,7 @@ const DocumentDetailsPage = () => {
                           {idx + 1}
                         </span>
                         <span className="font-serif font-medium text-xs text-[#F4EFE5]">
-                          {clause.clauseId || `Clause #${idx + 1}`}
+                          {clause.clauseId ? String(clause.clauseId).replace('#', '') : `Clause ${idx + 1}`}
                         </span>
                       </div>
 
@@ -270,8 +278,8 @@ const DocumentDetailsPage = () => {
                     {/* Warm Cream Parchment Document Preview Excerpt */}
                     <div className="bg-[#EFECE4] text-[#1B1915] p-5 rounded-lg border border-[#DDD6C5] shadow-xs">
                       <div className="border-l-2 border-[#C9A765] pl-3.5 py-1">
-                        <p className="whitespace-pre-line italic font-serif text-[14px] md:text-[15px] text-[#1A1815] leading-relaxed tracking-normal">
-                          "{clause.text}"
+                        <p className="whitespace-pre-line font-sans font-medium text-[14px] md:text-[15px] text-[#14120E] leading-relaxed tracking-normal">
+                          "{clause.text || clause.content}"
                         </p>
                       </div>
                     </div>

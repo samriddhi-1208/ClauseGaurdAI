@@ -197,7 +197,7 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
       </aside>
 
       {/* Permanent Desktop & Laptop Sidebar */}
-      <aside className="hidden md:flex flex-col justify-between w-64 shrink-0 h-screen sticky top-0 bg-[#0E0D0B] text-[#EDE5D5] border-r border-[#24201A] z-20 select-none font-sans">
+      <aside className="hidden md:flex flex-col justify-between w-64 fixed inset-y-0 left-0 bg-[#0E0D0B] text-[#EDE5D5] border-r border-[#24201A] z-30 select-none font-sans">
         {renderContent(false)}
       </aside>
     </>

@@ -260,8 +260,33 @@ const ChatPage = () => {
                         : 'max-w-2xl bg-[#12100D] text-[#EDE5D5] border border-[#231F19] space-y-3'
                     }`}
                   >
-                    <div className="whitespace-pre-line leading-relaxed">
-                      {msg.text}
+                    <div className="space-y-2 leading-relaxed">
+                      {String(msg.text || '').split('\n').map((line, lineIdx) => {
+                        const trimmed = line.trim();
+                        if (!trimmed) return <div key={lineIdx} className="h-1" />;
+                        const renderInline = (str) =>
+                          str.split(/(\*\*[^*]+\*\*)/g).map((part, pIdx) =>
+                            part.startsWith('**') && part.endsWith('**')
+                              ? <strong key={pIdx} className="font-semibold text-[#F4EFE5]">{part.slice(2, -2)}</strong>
+                              : part
+                          );
+                        if (trimmed.startsWith('### ')) {
+                          return (
+                            <h4 key={lineIdx} className="font-serif text-sm md:text-base font-semibold text-[#E5C38E] pt-1">
+                              {renderInline(trimmed.slice(4))}
+                            </h4>
+                          );
+                        }
+                        if (trimmed.startsWith('• ') || trimmed.startsWith('- ')) {
+                          return (
+                            <div key={lineIdx} className="flex items-start gap-2 pl-1">
+                              <span className="text-[#E5C38E] mt-0.5">•</span>
+                              <span>{renderInline(trimmed.slice(2))}</span>
+                            </div>
+                          );
+                        }
+                        return <p key={lineIdx}>{renderInline(trimmed)}</p>;
+                      })}
                     </div>
 
                     {/* Cited Sources */}

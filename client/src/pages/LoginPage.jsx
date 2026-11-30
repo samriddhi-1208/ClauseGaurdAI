@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Shield, Lock, Mail, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { Shield, Lock, Mail, ArrowRight, AlertCircle, Eye, EyeOff, KeyRound, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const LoginPage = () => {
@@ -8,15 +8,35 @@ const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const { login } = useAuth();
+  // 2FA OTP State
+  const [otpStep, setOtpStep] = useState(false);
+  const [challengeId, setChallengeId] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+
+  const { login, verifyOtp, resendOtp } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const navigateAfterLogin = () => {
+    const isDemo = searchParams.get('demo');
+    navigate(isDemo ? '/dashboard?demo=true' : '/dashboard');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setInfoMsg('');
 
     if (!email || !password) {
       setError('Please enter both work email and password.');
@@ -25,15 +45,58 @@ const LoginPage = () => {
 
     try {
       setLoading(true);
-      await login(email, password);
-      const isDemo = searchParams.get('demo');
-      if (isDemo) {
-        navigate('/dashboard?demo=true');
+      const res = await login(email, password);
+      if (res?.requiresOtp) {
+        setChallengeId(res.challengeId);
+        setMaskedEmail(res.maskedEmail || email);
+        setCooldown(res.resendCooldownSeconds || 60);
+        setOtp('');
+        setOtpStep(true);
+        setInfoMsg('A 6-digit verification code has been sent to your email. It expires in 5 minutes.');
       } else {
-        navigate('/dashboard');
+        navigateAfterLogin();
       }
     } catch (err) {
       setError(err.message || 'Login failed. Please verify your credentials.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setError('');
+    setInfoMsg('');
+
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setError('Please enter the 6-digit verification code.');
+      return;
+    }
+
+    try {
+      setLoading(true);
+      await verifyOtp(challengeId, otp.trim());
+      navigateAfterLogin();
+    } catch (err) {
+      setError(err.message || 'Verification failed. Please check your code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (cooldown > 0 || loading) return;
+    setError('');
+    setInfoMsg('');
+    try {
+      setLoading(true);
+      const res = await resendOtp(challengeId);
+      setChallengeId(res.challengeId);
+      setCooldown(res.resendCooldownSeconds || 60);
+      setOtp('');
+      setInfoMsg('A new 6-digit verification code has been sent to your email.');
+    } catch (err) {
+      setError(err.message || 'Failed to resend verification code.');
     } finally {
       setLoading(false);
     }
@@ -66,6 +129,65 @@ const LoginPage = () => {
           </div>
         )}
 
+        {infoMsg && (
+          <div className="mb-5 p-3.5 bg-[#151F18] border border-[#233B2B] rounded-lg text-xs text-[#98C7A3]">
+            <span>{infoMsg}</span>
+          </div>
+        )}
+
+        {otpStep ? (
+          <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <div className="text-center pb-2">
+              <p className="text-xs text-[#A99E8C]">
+                Enter the 6-digit code sent to <strong className="text-[#E5C38E]">{maskedEmail}</strong>
+              </p>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#D5CEBF] mb-1.5">6-Digit Verification Code</label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#8C806F] absolute left-3.5 top-3 stroke-[1.8]" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  required
+                  className="w-full pl-10 pr-3.5 py-2.5 bg-[#16130F] border border-[#231F19] rounded-lg text-sm font-mono tracking-[0.35em] text-[#E5C38E] placeholder-[#8C806F] focus:outline-none focus:border-[#E5C38E]/70 transition-colors"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 bg-[#E5C38E] hover:bg-[#D6B27B] text-[#12110E] font-bold text-xs md:text-sm rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            >
+              <span>{loading ? 'Verifying...' : 'Verify & Sign In'}</span>
+              <ArrowRight className="w-4 h-4 stroke-[2]" />
+            </button>
+
+            <div className="flex items-center justify-between pt-2 text-xs">
+              <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={cooldown > 0 || loading}
+                className="text-[#E5C38E] hover:underline disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend Code'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setOtpStep(false); setError(''); setInfoMsg(''); }}
+                className="text-[#8C806F] hover:text-[#EDE5D5]"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-[#D5CEBF] mb-1.5">Work Email</label>
@@ -117,15 +239,9 @@ const LoginPage = () => {
             {!loading && <ArrowRight className="w-4 h-4 stroke-[2]" />}
           </button>
         </form>
+        )}
 
-        <div className="mt-5 pt-4 border-t border-[#1F1B16] flex items-center justify-between text-xs text-[#8C806F]">
-          <button
-            type="button"
-            onClick={handleDemoFill}
-            className="text-[11px] font-medium text-[#E5C38E] hover:underline cursor-pointer"
-          >
-            Fill Demo Credentials
-          </button>
+        <div className="mt-5 pt-4 border-t border-[#1F1B16] flex items-center justify-end text-xs text-[#8C806F]">
           <Link to="/register" className="text-[11px] font-medium text-[#EDE5D5] hover:text-[#E5C38E] transition-colors">
             Create an Account →
           </Link>
